@@ -18,3 +18,8 @@ data/vector_store/
 # Sistema Operativo
 .DS_Store
 Thumbs.db
+venv/
+.env
+chroma_db/
+corpus_raw/
+__pycache__/
