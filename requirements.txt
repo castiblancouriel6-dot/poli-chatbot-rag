@@ -1,0 +1,13 @@
+﻿fastapi
+uvicorn
+langchain
+langchain-community
+langchain-text-splitters
+langchain-google-genai
+langchain-chroma
+chromadb
+pypdf
+python-dotenv
+pydantic
+streamlit
+requests
