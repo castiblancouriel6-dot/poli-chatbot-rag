@@ -1,27 +1,69 @@
-"""
-Script de Procesamiento e Ingesta del Corpus Académico
-Fase 1: Definición de parámetros de fragmentación (Chunking)
-"""
+import os
+import re
+from dotenv import load_dotenv
+from langchain_community.document_loaders import PyPDFLoader
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+from langchain_huggingface import HuggingFaceEmbeddings
+from langchain_chroma import Chroma
 
-CHUNK_SIZE = 500      # Tamaño del bloque en tokens
-CHUNK_OVERLAP = 50    # Solapamiento del 10%
+load_dotenv()
 
-def load_documents(directory_path: str) -> list:
-    """
-    Lee y extrae texto de archivos del corpus académico.
-    """
-    print(f"Cargando documentos desde {directory_path}...")
-    return []
+CORPUS_RAW_DIR = os.getenv("CORPUS_RAW_DIR", "./corpus_raw")
+CHROMA_PERSIST_DIR = os.getenv("CHROMA_PERSIST_DIR", "./chroma_db")
 
-def split_text_into_chunks(documents: list) -> list:
-    """
-    Divide los textos en fragmentos de 500 tokens con 10% de solapamiento.
-    """
-    print(f"Dividiendo textos en chunks (Tamaño: {CHUNK_SIZE}, Solapamiento: {CHUNK_OVERLAP})...")
-    return []
+def limpiar_texto(texto: str) -> str:
+    texto = re.sub(r"POLITÉCNICO GRANCOLOMBIANO", "", texto, flags=re.IGNORECASE)
+    texto = re.sub(r"FACULTAD DE INGENIERÍA, DISEÑO E INNOVACIÓN", "", texto, flags=re.IGNORECASE)
+    texto = re.sub(r"INFORMACIÓN TÉCNICA.*", "", texto, flags=re.IGNORECASE | re.DOTALL)
+    texto = re.sub(r"\n+", "\n", texto)
+    texto = re.sub(r"[ \t]+", " ", texto)
+    return texto.strip()
+
+def ejecutar_ingesta():
+    documentos_totales = []
+
+    for materia in os.listdir(CORPUS_RAW_DIR):
+        ruta_materia = os.path.join(CORPUS_RAW_DIR, materia)
+        if not os.path.isdir(ruta_materia):
+            continue
+
+        nombre_asignatura = materia.replace("_", " ")
+        print(f"Procesando asignatura: {nombre_asignatura}...")
+
+        for archivo in os.listdir(ruta_materia):
+            if archivo.lower().endswith(".pdf"):
+                ruta_pdf = os.path.join(ruta_materia, archivo)
+                loader = PyPDFLoader(ruta_pdf)
+                paginas = loader.load()
+
+                for pagina in paginas:
+                    texto_limpio = limpiar_texto(pagina.page_content)
+                    if texto_limpio:
+                        pagina.page_content = texto_limpio
+                        pagina.metadata["asignatura"] = nombre_asignatura
+                        pagina.metadata["fuente"] = archivo
+                        documentos_totales.append(pagina)
+
+    if not documentos_totales:
+        print("No se encontraron archivos PDF válidos dentro de corpus_raw.")
+        return
+
+    splitter = RecursiveCharacterTextSplitter(
+        chunk_size=500,
+        chunk_overlap=50,
+        separators=["\n\n", "\n", ".", " ", ""]
+    )
+    fragmentos = splitter.split_documents(documentos_totales)
+    print(f"Total de fragmentos generados: {len(fragmentos)}. Vectorizando localmente...")
+
+    embeddings = HuggingFaceEmbeddings(model_name="sentence-transformers/all-MiniLM-L6-v2")
+    Chroma.from_documents(
+        documents=fragmentos,
+        embedding=embeddings,
+        persist_directory=CHROMA_PERSIST_DIR,
+        collection_name="corpus_ingenieria_software"
+    )
+    print(f"Indexación completada con éxito en {CHROMA_PERSIST_DIR}.")
 
 if __name__ == "__main__":
-    print("=== PROCESAMIENTO INICIAL DEL CORPUS ACADÉMICO (FASE 1) ===")
-    docs = load_documents("./corpus")
-    text_chunks = split_text_into_chunks(docs)
-    print("Estructura de ingesta preparada para el Sprint 2.")
+    ejecutar_ingesta()
